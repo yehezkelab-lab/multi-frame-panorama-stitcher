@@ -12,7 +12,7 @@ A generalized, high-performance $N$-frame panoramic image stitching pipeline fea
 - **Sub-Pixel Geometric Registration**: Robust SIFT keypoint detection paired with Lowe's ratio test and RANSAC homography estimation, chained relative to an optimal central reference frame.
 - **Photometric Exposure Compensation**: Seamlessly equalizes severe exposure disparities (from $\sim 0.38\times$ to $\sim 1.72\times$) across adjacent overlaps, centered at median $128.0\text{ px}$ with a hyperbolic tangent soft-knee rolloff preventing highlight clipping.
 - **Quantitative Quality Metrics**: Real-time evaluation of RANSAC inlier ratio, alignment RMSE, overlap median brightness difference, highlight/shadow clipping counts, and Laplacian overlap sharpness.
-- **Top-and-Bottom Inspection Visuals**: Full horizontal resolution layout with side-by-side zoomed-in seam crops directly beneath each panorama and an embedded metrics HUD.
+- **Top-and-Bottom Inspection Visuals**: Full horizontal resolution layout with side-by-side zoomed-in ROI crops (ROI 1: Seam 1-2, ROI 2: Seam 2-3) directly beneath each panorama and an embedded metrics HUD.
 
 ---
 
@@ -21,6 +21,7 @@ A generalized, high-performance $N$-frame panoramic image stitching pipeline fea
 ```
 panorama/
 ├── assets/                          # Comparison canvases and benchmark visuals
+│   ├── blending_comparison.png          # High-res top/bottom comparison canvas with seam ROI zooms & HUD
 │   ├── sim_n_stitching_comparison.png   # Full top/bottom composite with seam zooms & metrics HUD
 │   ├── sim_n_top_bottom_comparison.png  # Matplotlib publication figure
 │   ├── sim_n_frame_boundaries.png       # Global canvas layout & frame boundary polygons
