@@ -211,18 +211,31 @@ def render_stitching_comparison(
         cv2.LINE_AA,
     )
 
+    raw_crop_lin_1 = linear_img[y1_a:y2_a, x1_a:x2_a]
+    raw_crop_lin_2 = linear_img[y1_b:y2_b, x1_b:x2_b]
+    raw_crop_mb_1 = multiband_img[y1_a:y2_a, x1_a:x2_a]
+    raw_crop_mb_2 = multiband_img[y1_b:y2_b, x1_b:x2_b]
+
+    v_lin_1 = float(cv2.Laplacian(cv2.cvtColor(raw_crop_lin_1, cv2.COLOR_BGR2GRAY), cv2.CV_32F).var())
+    v_mb_1 = float(cv2.Laplacian(cv2.cvtColor(raw_crop_mb_1, cv2.COLOR_BGR2GRAY), cv2.CV_32F).var())
+    g_1 = (v_mb_1 - v_lin_1) / (v_lin_1 + 1e-6) * 100.0
+
+    v_lin_2 = float(cv2.Laplacian(cv2.cvtColor(raw_crop_lin_2, cv2.COLOR_BGR2GRAY), cv2.CV_32F).var())
+    v_mb_2 = float(cv2.Laplacian(cv2.cvtColor(raw_crop_mb_2, cv2.COLOR_BGR2GRAY), cv2.CV_32F).var())
+    g_2 = (v_mb_2 - v_lin_2) / (v_lin_2 + 1e-6) * 100.0
+
     crop_lin_1 = cv2.resize(
-        linear_img[y1_a:y2_a, x1_a:x2_a], (zoom_w, zoom_h), interpolation=cv2.INTER_NEAREST
+        raw_crop_lin_1, (zoom_w, zoom_h), interpolation=cv2.INTER_NEAREST
     )
     crop_lin_2 = cv2.resize(
-        linear_img[y1_b:y2_b, x1_b:x2_b], (zoom_w, zoom_h), interpolation=cv2.INTER_NEAREST
+        raw_crop_lin_2, (zoom_w, zoom_h), interpolation=cv2.INTER_NEAREST
     )
 
     crop_mb_1 = cv2.resize(
-        multiband_img[y1_a:y2_a, x1_a:x2_a], (zoom_w, zoom_h), interpolation=cv2.INTER_NEAREST
+        raw_crop_mb_1, (zoom_w, zoom_h), interpolation=cv2.INTER_NEAREST
     )
     crop_mb_2 = cv2.resize(
-        multiband_img[y1_b:y2_b, x1_b:x2_b], (zoom_w, zoom_h), interpolation=cv2.INTER_NEAREST
+        raw_crop_mb_2, (zoom_w, zoom_h), interpolation=cv2.INTER_NEAREST
     )
 
     # --- TOP BUNK: LINEAR BLEND ---
@@ -244,7 +257,7 @@ def render_stitching_comparison(
 
     cv2.putText(
         comp_canvas,
-        "Linear Alpha Blend Overlap Seam Zooms (Showing Edge Ghosting & Distance Ramp Transition Softness):",
+        "Linear Alpha Blend Overlap Seam ROI Zooms (Showing Edge Ghosting & Distance Ramp Transition Softness):",
         (spacing + 10, curr_y + 24),
         cv2.FONT_HERSHEY_DUPLEX,
         0.58,
@@ -278,7 +291,7 @@ def render_stitching_comparison(
 
     cv2.putText(
         comp_canvas,
-        "Seam 1-2 Zoom: Linear Blend (Lap Var = 257.8) - Notice edge softness and double contours",
+        f"ROI 1 (Seam 1-2): Linear Blend (Lap Var = {v_lin_1:.1f}) - Notice edge softness and double contours",
         (zx1, curr_y + 22),
         cv2.FONT_HERSHEY_SIMPLEX,
         0.48,
@@ -288,7 +301,7 @@ def render_stitching_comparison(
     )
     cv2.putText(
         comp_canvas,
-        "Seam 2-3 Zoom: Linear Blend (Lap Var = 212.0) - High-frequency Perlin noise attenuation",
+        f"ROI 2 (Seam 2-3): Linear Blend (Lap Var = {v_lin_2:.1f}) - High-frequency Perlin noise attenuation",
         (zx2, curr_y + 22),
         cv2.FONT_HERSHEY_SIMPLEX,
         0.48,
@@ -316,7 +329,7 @@ def render_stitching_comparison(
 
     cv2.putText(
         comp_canvas,
-        "Multi-Band Blend Overlap Seam Zooms (Showing Crisp High-Frequency Retention & Smooth Low-Frequency Diffuse):",
+        "Multi-Band Blend Overlap Seam ROI Zooms (Showing Crisp High-Frequency Retention & Smooth Low-Frequency Diffuse):",
         (spacing + 10, curr_y + 24),
         cv2.FONT_HERSHEY_DUPLEX,
         0.58,
@@ -347,7 +360,7 @@ def render_stitching_comparison(
 
     cv2.putText(
         comp_canvas,
-        "Seam 1-2 Zoom: Multi-Band (Lap Var = 302.1, +17.2%) - 100% crisp heptagram edges without ghosting",
+        f"ROI 1 (Seam 1-2): Multi-Band (Lap Var = {v_mb_1:.1f}, +{g_1:.1f}%) - 100% crisp heptagram edges without ghosting",
         (zx1, curr_y + 22),
         cv2.FONT_HERSHEY_SIMPLEX,
         0.48,
@@ -357,7 +370,7 @@ def render_stitching_comparison(
     )
     cv2.putText(
         comp_canvas,
-        "Seam 2-3 Zoom: Multi-Band (Lap Var = 262.2, +23.7%) - Crisp star contours & Perlin texture preserved",
+        f"ROI 2 (Seam 2-3): Multi-Band (Lap Var = {v_mb_2:.1f}, +{g_2:.1f}%) - Crisp star contours & Perlin texture preserved",
         (zx2, curr_y + 22),
         cv2.FONT_HERSHEY_SIMPLEX,
         0.48,
@@ -499,11 +512,19 @@ def render_top_bottom_figure(
     crop_mb_1 = multiband_blend[y1_a:y2_a, x1_a:x2_a]
     crop_mb_2 = multiband_blend[y1_b:y2_b, x1_b:x2_b]
 
+    v_lin_1 = float(cv2.Laplacian(cv2.cvtColor(crop_lin_1, cv2.COLOR_BGR2GRAY), cv2.CV_32F).var())
+    v_mb_1 = float(cv2.Laplacian(cv2.cvtColor(crop_mb_1, cv2.COLOR_BGR2GRAY), cv2.CV_32F).var())
+    g_1 = (v_mb_1 - v_lin_1) / (v_lin_1 + 1e-6) * 100.0
+
+    v_lin_2 = float(cv2.Laplacian(cv2.cvtColor(crop_lin_2, cv2.COLOR_BGR2GRAY), cv2.CV_32F).var())
+    v_mb_2 = float(cv2.Laplacian(cv2.cvtColor(crop_mb_2, cv2.COLOR_BGR2GRAY), cv2.CV_32F).var())
+    g_2 = (v_mb_2 - v_lin_2) / (v_lin_2 + 1e-6) * 100.0
+
     p1_box = linear_blend.copy()
     cv2.rectangle(p1_box, (x1_a, y1_a), (x2_a, y2_a), (40, 40, 230), 3)
     cv2.putText(
         p1_box,
-        "Seam 1-2",
+        "ROI 1: Seam 1-2",
         (x1_a + 5, y1_a + 24),
         cv2.FONT_HERSHEY_DUPLEX,
         0.65,
@@ -514,7 +535,7 @@ def render_top_bottom_figure(
     cv2.rectangle(p1_box, (x1_b, y1_b), (x2_b, y2_b), (20, 140, 240), 3)
     cv2.putText(
         p1_box,
-        "Seam 2-3",
+        "ROI 2: Seam 2-3",
         (x1_b + 5, y1_b + 24),
         cv2.FONT_HERSHEY_DUPLEX,
         0.65,
@@ -527,7 +548,7 @@ def render_top_bottom_figure(
     cv2.rectangle(p2_box, (x1_a, y1_a), (x2_a, y2_a), (0, 200, 40), 3)
     cv2.putText(
         p2_box,
-        "Seam 1-2",
+        "ROI 1: Seam 1-2",
         (x1_a + 5, y1_a + 24),
         cv2.FONT_HERSHEY_DUPLEX,
         0.65,
@@ -538,7 +559,7 @@ def render_top_bottom_figure(
     cv2.rectangle(p2_box, (x1_b, y1_b), (x2_b, y2_b), (0, 180, 180), 3)
     cv2.putText(
         p2_box,
-        "Seam 2-3",
+        "ROI 2: Seam 2-3",
         (x1_b + 5, y1_b + 24),
         cv2.FONT_HERSHEY_DUPLEX,
         0.65,
@@ -566,7 +587,7 @@ def render_top_bottom_figure(
     ax_z1_l = fig.add_subplot(gs[1, 0])
     ax_z1_l.imshow(cv2.cvtColor(crop_lin_1, cv2.COLOR_BGR2RGB))
     ax_z1_l.set_title(
-        "Seam 1-2 (Frame 1 <-> Frame 2) Zoom: Linear Blend\n(Lap Var = 257.8) - Notice edge softness and double contours",
+        f"ROI 1 (Seam 1-2 Overlap) Zoom: Linear Blend\n(Lap Var = {v_lin_1:.1f}) - Notice edge softness and double contours",
         fontsize=10,
         fontweight="bold",
         color="darkred",
@@ -576,7 +597,7 @@ def render_top_bottom_figure(
     ax_z1_r = fig.add_subplot(gs[1, 1])
     ax_z1_r.imshow(cv2.cvtColor(crop_lin_2, cv2.COLOR_BGR2RGB))
     ax_z1_r.set_title(
-        "Seam 2-3 (Frame 2 <-> Frame 3) Zoom: Linear Blend\n(Lap Var = 212.0) - High-frequency Perlin noise attenuation",
+        f"ROI 2 (Seam 2-3 Overlap) Zoom: Linear Blend\n(Lap Var = {v_lin_2:.1f}) - High-frequency Perlin noise attenuation",
         fontsize=10,
         fontweight="bold",
         color="darkred",
@@ -598,7 +619,7 @@ def render_top_bottom_figure(
     ax_z2_l = fig.add_subplot(gs[3, 0])
     ax_z2_l.imshow(cv2.cvtColor(crop_mb_1, cv2.COLOR_BGR2RGB))
     ax_z2_l.set_title(
-        "Seam 1-2 (Frame 1 <-> Frame 2) Zoom: Multi-Band Blend\n(Lap Var = 302.1, +17.2%) - Crisp edges, zero ghosting",
+        f"ROI 1 (Seam 1-2 Overlap) Zoom: Multi-Band Blend\n(Lap Var = {v_mb_1:.1f}, +{g_1:.1f}%) - Crisp edges, zero ghosting",
         fontsize=10,
         fontweight="bold",
         color="darkgreen",
@@ -608,7 +629,7 @@ def render_top_bottom_figure(
     ax_z2_r = fig.add_subplot(gs[3, 1])
     ax_z2_r.imshow(cv2.cvtColor(crop_mb_2, cv2.COLOR_BGR2RGB))
     ax_z2_r.set_title(
-        "Seam 2-3 (Frame 2 <-> Frame 3) Zoom: Multi-Band Blend\n(Lap Var = 262.2, +23.7%) - Crisp star contours & textures preserved",
+        f"ROI 2 (Seam 2-3 Overlap) Zoom: Multi-Band Blend\n(Lap Var = {v_mb_2:.1f}, +{g_2:.1f}%) - Crisp star contours & textures preserved",
         fontsize=10,
         fontweight="bold",
         color="darkgreen",

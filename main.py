@@ -161,6 +161,7 @@ def main():
     out_linear = os.path.join(args.assets_dir, "sim_n_linear_blend.png")
     out_multiband = os.path.join(args.assets_dir, "sim_n_multiband_blend.png")
     out_comp = os.path.join(args.assets_dir, "sim_n_stitching_comparison.png")
+    out_clean_comp = os.path.join(args.assets_dir, "blending_comparison.png")
     out_top_bottom = os.path.join(args.assets_dir, "sim_n_top_bottom_comparison.png")
     out_bounds = os.path.join(args.assets_dir, "sim_n_frame_boundaries.png")
     out_matches = os.path.join(args.assets_dir, "sim_n_pairwise_matches.png")
@@ -168,6 +169,7 @@ def main():
     cv2.imwrite(out_linear, linear_blend)
     cv2.imwrite(out_multiband, multiband_blend)
     cv2.imwrite(out_comp, comparison_vis)
+    cv2.imwrite(out_clean_comp, comparison_vis)
     cv2.imwrite(out_bounds, boundary_vis)
     cv2.imwrite(out_matches, matches_collage)
 
@@ -179,6 +181,7 @@ def main():
     print(f"  - Linear Blend:           {out_linear}")
     print(f"  - Multi-Band Blend:       {out_multiband}")
     print(f"  - Top/Bottom Canvas:      {out_comp}")
+    print(f"  - Clean Comparison Image: {out_clean_comp}")
     print(f"  - Top/Bottom Figure:      {out_top_bottom}")
     print(f"  - Frame Boundaries:       {out_bounds}")
     print(f"  - Pairwise Matches Strip: {out_matches}")
@@ -188,6 +191,7 @@ def main():
         "sim_n_linear_blend.png",
         "sim_n_multiband_blend.png",
         "sim_n_stitching_comparison.png",
+        "blending_comparison.png",
         "sim_n_top_bottom_comparison.png",
         "sim_n_frame_boundaries.png",
         "sim_n_pairwise_matches.png",
