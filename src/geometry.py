@@ -46,6 +46,7 @@ def build_maximum_spanning_tree(
     num_frames: int,
     verified_edges: List[Tuple[int, int, int, float]],
     match_data: Optional[Dict[Tuple[int, int], dict]] = None,
+    exclude_loop_endpoints: bool = False,
 ) -> List[Tuple[int, int, int, float]]:
     """
     Construct a Maximum Spanning Tree (MST) from verified graph edges using Kruskal's algorithm.
@@ -55,10 +56,29 @@ def build_maximum_spanning_tree(
         num_frames: Total number of frames in graph.
         verified_edges: List of tuples (i, j, inliers, inlier_ratio) with i < j.
         match_data: Optional dictionary containing pairwise match details for fallback scoring.
+        exclude_loop_endpoints: If True, remove the (0, N-1) loop-closure edge before Kruskal
+            selection, preventing frames at the ends of a linear sweep from being routed via
+            the loop-closure shortcut rather than their natural sequential neighbours.
 
     Returns:
         mst_edges: List of chosen spanning tree edges (u, v, inliers, ratio).
     """
+    # Optionally strip long-range chord edges that would cause sequential frames
+    # to be routed via far-away cross-sequence shortcuts rather than their natural neighbours.
+    # Specifically: exclude any edge spanning >= half the sequence length in hop count.
+    if exclude_loop_endpoints:
+        n_half = num_frames // 2
+        long_range = [(u, v, inl, r) for u, v, inl, r in verified_edges if (v - u) >= n_half]
+        if long_range:
+            verified_edges = [e for e in verified_edges if (e[1] - e[0]) < n_half]
+            print(
+                f"  [MST] Excluded {len(long_range)} long-range chord(s) spanning "
+                f">= {n_half} hops (prefer_linear_layout=True). "
+                f"Excluded: {[(u, v, inl) for u, v, inl, _ in long_range]}"
+            )
+        else:
+            print(f"  [MST] exclude_loop_endpoints=True but no long-range chords found — no-op.")
+
     # Sort edges descending by inlier count
     sorted_edges = sorted(verified_edges, key=lambda e: (e[2], e[3]), reverse=True)
     uf = UnionFind(num_frames)

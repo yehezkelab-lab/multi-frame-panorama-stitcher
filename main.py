@@ -145,6 +145,15 @@ def parse_args(args=None):
         help="Force regenerate synthetic frames in data directory",
     )
     parser.add_argument(
+        "--no-prefer-linear-layout",
+        action="store_true",
+        default=False,
+        help=(
+            "Graph mode: allow the (0, N-1) loop-closure edge to enter the MST "
+            "(default: excluded to prevent frames at sequence ends from being routed via the loop shortcut)"
+        ),
+    )
+    parser.add_argument(
         "--no-show",
         action="store_true",
         default=False,
@@ -173,6 +182,7 @@ def main():
         canvas_center_frame=args.canvas_center_frame,
         drift_correction=not args.no_drift_correction,
         drift_poly_degree=args.drift_poly_degree,
+        prefer_linear_layout=not args.no_prefer_linear_layout,
         out_prefix=args.out_prefix,
         assets_dir=args.assets_dir,
         artifact_dir=args.artifact_dir,

@@ -69,6 +69,7 @@ class PipelineConfig:
     drift_correction: bool = True   # Flatten vertical smile/pitch arc after MST chaining
     drift_poly_degree: int = 2      # Polynomial degree: 1=linear tilt, 2=parabolic smile
     canvas_center_frame: int = -1   # Shift canvas so this frame appears at visual centre (-1 = off)
+    prefer_linear_layout: bool = True  # Exclude (0, N-1) loop-closure from MST to preserve natural left→right chain
     assets_dir: str = "assets"
     out_prefix: str = "sim_n"
     artifact_dir: Optional[str] = None
@@ -221,7 +222,10 @@ class StitchingPipeline:
             print("[Warning: No verified edges found. Falling back to linear mode.]")
             return self._run_linear_mode(frames)
 
-        mst_edges = build_maximum_spanning_tree(len(frames), verified_edges, match_data)
+        mst_edges = build_maximum_spanning_tree(
+            len(frames), verified_edges, match_data,
+            exclude_loop_endpoints=self.config.prefer_linear_layout,
+        )
 
         print("\n" + "=" * 72)
         print("MAXIMUM SPANNING TREE EDGES (Kruskal, by Inlier Count)")
@@ -275,12 +279,9 @@ class StitchingPipeline:
             )
 
         # ----------------------------------------------------------------
-        # Canvas geometry — optionally centre the building frame visually
+        # Canvas geometry — only centre if explicitly requested
         # ----------------------------------------------------------------
-        visual_center = self.config.canvas_center_frame
-        if visual_center < 0 and 0 <= self.config.anchor_frame < len(frames):
-            # Default: if an explicit anchor was forced, centre it visually too
-            visual_center = self.config.anchor_frame
+        visual_center = self.config.canvas_center_frame  # -1 = no centering shift
 
         canvas_h, canvas_w, offset_x, offset_y, H_totals = compute_global_canvas_geometry(
             frames, H_to_anchor, pad=self.config.pad,
