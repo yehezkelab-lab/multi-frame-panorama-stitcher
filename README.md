@@ -27,7 +27,9 @@ panorama/
 │   ├── sim_n_frame_boundaries.png       # Global canvas layout & frame boundary polygons
 │   ├── sim_n_pairwise_matches.png       # SIFT pairwise RANSAC inlier match collages
 │   ├── sim_n_linear_blend.png           # Standalone linear blend panorama
-│   └── sim_n_multiband_blend.png        # Standalone multi-band blend panorama
+│   ├── sim_n_multiband_blend.png        # Standalone multi-band blend panorama
+│   ├── stress_test_comparison.png       # Multi-panel stress test comparison across degradation axes
+│   └── stress_test_seam_rois.png        # Zoomed-in seam transition & ghosting difference maps
 ├── data/                            # Input overlapping frames
 │   ├── frame_0.png                      # Underexposed frame with radial vignetting
 │   ├── frame_1.png                      # Left-center overlap frame
@@ -65,6 +67,23 @@ Evaluated on the 5-frame sequence across an active panorama area of $886,910\tex
 | **Dynamic Range** | **Shadow Clipped ($\le 0$)** | **$0\text{ px}~(0.00\%)$** | **$0\text{ px}~(0.00\%)$** | Clean dynamic range $[0, 246]\text{ px}$ |
 | **Image Sharpness** | **Overlap Laplacian Var** | $225.3$ | **$265.1$** | **$+17.7\%$ sharpness boost** (high-frequency edge retention) |
 | **Efficiency** | **Blending Compute Time** | $0.069\text{ s}$ | $0.207\text{ s}$ | Real-time multi-resolution spline execution |
+
+---
+
+## Stress Testing & Failure Boundaries
+
+The pipeline was systematically stress-tested across 14 degradation scenarios spanning frame overlap, sensor noise, and exposure disparity:
+
+![Stress Test Comparison](assets/stress_test_comparison.png)
+![Seam and Ghosting ROI Inspection](assets/stress_test_seam_rois.png)
+
+| Degradation Dimension | Operational Range | Failure / Breakdown Boundary | Quantitative Impact & Failure Mode |
+| :--- | :---: | :---: | :--- |
+| **Overlap Ratio** | $45.5\% \to 20.0\%$ | **$\le 15.1\%$ Floor** | At $20\%$ overlap, linear alpha blending suffers severe ghosting and sharpness collapse ($158.4$), while multi-band pyramid blending retains crisp edges ($276.0$, **$+74.2\%$ sharpness advantage**). Below $20\%$ (e.g., $15.1\%$), narrow keypoint distributions trigger ill-conditioned RANSAC homographies causing geometric canvas explosion. |
+| **Additive Sensor Noise** | $\sigma = 2.5 \to 15.0$ | **$\ge \sigma = 25.0$ Ceiling** | Reprojection RMSE increases from $0.36\text{ px}$ to $0.71\text{ px}$ as gradient peaks jitter. At $\sigma \ge 25$, noise corrupts gradient orientations so severely that Lowe's ratio test rejects matches, dropping correspondences below the 4-point minimal solver requirement ($< 4$ matches). |
+| **Photometric Exposure** | $4.5\times \to 10.0\times$ | **$\ge 18.0\times$ Disparity** | Up to $10.0\times$ spread ($0.25\times$ to $2.50\times$), median exposure alignment achieves **$98.2\%$ disparity reduction** with only **$1\text{ px}$ highlight clipping** under soft-knee rolloff. Above $18.0\times$, extreme shadow crush in underexposed frames ($< 0.15\times$, mean intensity $< 15\text{ px}$) drops features below SIFT contrast thresholds. |
+
+*Visual inspection figures:* Full comparative panels are preserved in [assets/stress_test_comparison.png](assets/stress_test_comparison.png) and zoomed-in seam transition and ghosting energy maps in [assets/stress_test_seam_rois.png](assets/stress_test_seam_rois.png).
 
 ---
 

@@ -72,12 +72,47 @@ def match_adjacent_pair(
     """
     matcher = cv2.BFMatcher(cv2.NORM_L2)
     raw_matches = matcher.knnMatch(des_curr, des_next, k=2)
-    good = [m for m, n in raw_matches if m.distance < ratio_thresh * n.distance]
+    good = []
+    for pair in raw_matches:
+        if len(pair) == 2:
+            m, n = pair
+            if m.distance < ratio_thresh * n.distance:
+                good.append(m)
+
+    if len(good) < 4:
+        # Minimum 4 point correspondences required for 8-DoF homography
+        H = np.eye(3, dtype=np.float64)
+        return H, {
+            "good_matches": good,
+            "inliers": [],
+            "inlier_ratio": 0.0,
+            "inlier_pct": 0.0,
+            "alignment_rmse": 999.0,
+            "scale": 1.0,
+            "angle_deg": 0.0,
+            "tx": 0.0,
+            "ty": 0.0,
+            "status": "insufficient_matches",
+        }
 
     pts_curr = np.float32([kps_curr[m.queryIdx].pt for m in good]).reshape(-1, 1, 2)
     pts_next = np.float32([kps_next[m.trainIdx].pt for m in good]).reshape(-1, 1, 2)
 
     H, inlier_mask = cv2.findHomography(pts_next, pts_curr, cv2.RANSAC, ransac_thresh)
+    if H is None or inlier_mask is None:
+        H = np.eye(3, dtype=np.float64)
+        return H, {
+            "good_matches": good,
+            "inliers": [],
+            "inlier_ratio": 0.0,
+            "inlier_pct": 0.0,
+            "alignment_rmse": 999.0,
+            "scale": 1.0,
+            "angle_deg": 0.0,
+            "tx": 0.0,
+            "ty": 0.0,
+            "status": "homography_failed",
+        }
     inliers = [m for idx, m in enumerate(good) if inlier_mask[idx][0] == 1]
     inlier_ratio = len(inliers) / len(good) if len(good) > 0 else 0.0
     inlier_pct = inlier_ratio * 100.0
