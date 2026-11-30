@@ -1,3 +1,11 @@
+"""
+Quantitative Stitching Metrics and Benchmarking Module
+======================================================
+Evaluates panoramic alignment accuracy, feature matching inlier ratios,
+photometric overlap brightness disparities, pixel clipping percentages,
+and high-frequency Laplacian seam sharpness.
+"""
+
 from typing import Dict, List, Tuple
 import cv2
 import numpy as np
@@ -12,14 +20,25 @@ def compute_quantitative_metrics(
     warped_masks: List[np.ndarray],
 ) -> dict:
     """
-    Calculate full suite of quantitative metrics:
-    - RANSAC inlier ratio
+    Calculate full suite of quantitative evaluation metrics comparing linear vs multi-band blending:
+    - RANSAC inlier ratios and sequence overall ratio
     - Alignment RMSE (reprojection error)
-    - Overlap median brightness difference
-    - Clipped pixel counts
-    - Overlap sharpness (Laplacian variance)
+    - Overlap median brightness difference before and after alignment
+    - Highlight (>= 255) and shadow (<= 0) clipped pixel counts
+    - Overlap region Laplacian variance (perceptual edge sharpness)
+
+    Args:
+        frames: List of input images.
+        match_data: Pairwise feature matching records from detect_and_match_pairwise.
+        mae_metrics: Photometric overlap metrics from compute_median_exposure_alignment.
+        linear_blend: Linear distance-weighted composite image.
+        multiband_blend: Multi-band Laplacian pyramid composite image.
+        warped_masks: List of boolean masks indicating canvas coverage per frame.
+
+    Returns:
+        metrics: Dictionary containing all scalar and formatted string metrics.
     """
-    canvas_h, canvas_w = linear_img_shape = linear_blend.shape[:2]
+    canvas_h, canvas_w = linear_blend.shape[:2]
     num_frames = len(frames)
     num_pairs = num_frames - 1
 
@@ -95,9 +114,9 @@ def compute_quantitative_metrics(
             | np.all(lin_valid_px <= 0, axis=1)
         )
     )
-    lin_clip_hi_pct = (lin_clip_hi / total_valid_px) * 100.0
-    lin_clip_lo_pct = (lin_clip_lo / total_valid_px) * 100.0
-    lin_clip_total_pct = (lin_clip_total / total_valid_px) * 100.0
+    lin_clip_hi_pct = (lin_clip_hi / total_valid_px) * 100.0 if total_valid_px > 0 else 0.0
+    lin_clip_lo_pct = (lin_clip_lo / total_valid_px) * 100.0 if total_valid_px > 0 else 0.0
+    lin_clip_total_pct = (lin_clip_total / total_valid_px) * 100.0 if total_valid_px > 0 else 0.0
 
     mb_valid_px = multiband_blend[global_mask]
     mb_clip_hi = int(np.sum(np.any(mb_valid_px >= 255, axis=1)))
@@ -108,9 +127,9 @@ def compute_quantitative_metrics(
             | np.all(mb_valid_px <= 0, axis=1)
         )
     )
-    mb_clip_hi_pct = (mb_clip_hi / total_valid_px) * 100.0
-    mb_clip_lo_pct = (mb_clip_lo / total_valid_px) * 100.0
-    mb_clip_total_pct = (mb_clip_total / total_valid_px) * 100.0
+    mb_clip_hi_pct = (mb_clip_hi / total_valid_px) * 100.0 if total_valid_px > 0 else 0.0
+    mb_clip_lo_pct = (mb_clip_lo / total_valid_px) * 100.0 if total_valid_px > 0 else 0.0
+    mb_clip_total_pct = (mb_clip_total / total_valid_px) * 100.0 if total_valid_px > 0 else 0.0
 
     lin_med = float(np.median(lin_valid_px))
     lin_mean = float(np.mean(lin_valid_px))
@@ -122,7 +141,7 @@ def compute_quantitative_metrics(
     mb_min = int(np.min(mb_valid_px))
     mb_max = int(np.max(mb_valid_px))
 
-    # Sharpness (Laplacian variance in overlap zones)
+    # Metric 5: Sharpness (Laplacian variance in overlap zones)
     gray_lin = cv2.cvtColor(linear_blend, cv2.COLOR_BGR2GRAY)
     gray_mb = cv2.cvtColor(multiband_blend, cv2.COLOR_BGR2GRAY)
 
@@ -182,7 +201,7 @@ def compute_quantitative_metrics(
 
 
 def print_metrics_summary(metrics: dict, match_data: dict, mae_metrics: list):
-    """Print quantitative metrics cleanly to console."""
+    """Format and print quantitative metrics summary cleanly to the console."""
     num_pairs = metrics["num_pairs"]
     print("\n" + "=" * 76)
     print("QUANTITATIVE METRICS EVALUATION: LINEAR ALPHA VS. MULTI-BAND BLENDING")

@@ -35,12 +35,14 @@ panorama/
 │   ├── frame_3.png                      # Right-center overlap frame
 │   └── frame_4.png                      # Overexposed frame with directional lighting gradient
 ├── src/                             # Core modular computer vision package
-│   ├── __init__.py                      # Package exports
+│   ├── __init__.py                      # Package exports & clean public API
 │   ├── blending.py                      # Linear & Multi-Band Laplacian pyramid blending
+│   ├── exposure.py                      # Overlap exposure compensation & soft-knee rolloff
 │   ├── features.py                      # SIFT feature detection & RANSAC homography estimation
 │   ├── geometry.py                      # Homography chaining, canvas bounds, & perspective warping
 │   ├── metrics.py                       # Quantitative metrics calculation & CLI reporting
-│   ├── photometrics.py                  # Overlap exposure compensation & soft-knee rolloff
+│   ├── photometrics.py                  # Backward-compatibility alias forwarding to exposure.py
+│   ├── pipeline.py                      # Unified StitchingPipeline engine & PipelineConfig
 │   ├── synthetic.py                     # Synthetic multi-sector ground truth generator
 │   └── visualization.py                 # Top-and-bottom comparison canvases & HUD tables
 ├── .gitignore                       # Ignored cache, virtual environments, and temp files
