@@ -3,10 +3,10 @@ Quantitative Stitching Metrics and Benchmarking Module
 ======================================================
 Evaluates panoramic alignment accuracy, feature matching inlier ratios,
 photometric overlap brightness disparities, pixel clipping percentages,
-and high-frequency Laplacian seam sharpness.
+and high-frequency Laplacian seam sharpness across sequential or graph-based pairs.
 """
 
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
@@ -18,6 +18,7 @@ def compute_quantitative_metrics(
     linear_blend: np.ndarray,
     multiband_blend: np.ndarray,
     warped_masks: List[np.ndarray],
+    eval_edges: Optional[List[Tuple[int, int]]] = None,
 ) -> dict:
     """
     Calculate full suite of quantitative evaluation metrics comparing linear vs multi-band blending:
@@ -29,18 +30,18 @@ def compute_quantitative_metrics(
 
     Args:
         frames: List of input images.
-        match_data: Pairwise feature matching records from detect_and_match_pairwise.
+        match_data: Pairwise feature matching records.
         mae_metrics: Photometric overlap metrics from compute_median_exposure_alignment.
         linear_blend: Linear distance-weighted composite image.
         multiband_blend: Multi-band Laplacian pyramid composite image.
         warped_masks: List of boolean masks indicating canvas coverage per frame.
+        eval_edges: Optional list of (u, v) edges to evaluate (e.g. Spanning Tree or verified edges).
 
     Returns:
         metrics: Dictionary containing all scalar and formatted string metrics.
     """
     canvas_h, canvas_w = linear_blend.shape[:2]
     num_frames = len(frames)
-    num_pairs = num_frames - 1
 
     global_mask = np.zeros((canvas_h, canvas_w), dtype=bool)
     for m in warped_masks:
@@ -52,36 +53,41 @@ def compute_quantitative_metrics(
     multi_overlap_mask = overlap_coverage >= 2
     overlap_area_px = int(np.sum(multi_overlap_mask))
 
+    # Determine evaluated edges
+    if eval_edges is not None:
+        target_edges = [(min(u, v), max(u, v)) for u, v, *rest in eval_edges if (min(u, v), max(u, v)) in match_data]
+    else:
+        target_edges = [(i, i + 1) for i in range(num_frames - 1) if (i, i + 1) in match_data]
+
+    if not target_edges:
+        target_edges = list(match_data.keys())
+
+    num_eval_edges = len(target_edges)
+
     # Metric 1: RANSAC Inlier Ratios
-    inlier_ratios = [match_data[(i, i + 1)]["inlier_ratio"] for i in range(num_pairs)]
-    inlier_pcts = [match_data[(i, i + 1)]["inlier_pct"] for i in range(num_pairs)]
-    mean_inlier_ratio = float(np.mean(inlier_pcts))
-    total_inliers = sum(
-        len(match_data[(i, i + 1)]["inliers"]) for i in range(num_pairs)
-    )
-    total_good = sum(
-        len(match_data[(i, i + 1)]["good_matches"]) for i in range(num_pairs)
-    )
+    inlier_ratios = [match_data[e]["inlier_ratio"] for e in target_edges]
+    inlier_pcts = [match_data[e]["inlier_pct"] for e in target_edges]
+    mean_inlier_ratio = float(np.mean(inlier_pcts)) if inlier_pcts else 0.0
+    total_inliers = sum(len(match_data[e]["inliers"]) for e in target_edges)
+    total_good = sum(len(match_data[e]["good_matches"]) for e in target_edges)
     overall_inlier_ratio = (
         (total_inliers / total_good * 100.0) if total_good > 0 else 0.0
     )
 
     inlier_ratio_str = " | ".join(
-        [f"({i}->{i+1}): {inlier_pcts[i]:.1f}%" for i in range(num_pairs)]
+        [f"({e[0]}->{e[1]}): {match_data[e]['inlier_pct']:.1f}%" for e in target_edges]
     )
 
     # Metric 2: Alignment RMSE (Inlier Reprojection Error)
-    alignment_rmses = [
-        match_data[(i, i + 1)]["alignment_rmse"] for i in range(num_pairs)
-    ]
-    mean_alignment_rmse = float(np.mean(alignment_rmses))
+    alignment_rmses = [match_data[e]["alignment_rmse"] for e in target_edges]
+    mean_alignment_rmse = float(np.mean(alignment_rmses)) if alignment_rmses else 0.0
     alignment_rmse_str = " | ".join(
-        [f"({i}->{i+1}): {alignment_rmses[i]:.2f} px" for i in range(num_pairs)]
+        [f"({e[0]}->{e[1]}): {match_data[e]['alignment_rmse']:.2f} px" for e in target_edges]
     )
 
     # Metric 3: Overlap Median Brightness Differences
-    raw_med_diffs = [m["med_diff_before"] for m in mae_metrics]
-    adj_med_diffs = [m["med_diff_after"] for m in mae_metrics]
+    raw_med_diffs = [m["med_diff_before"] for m in mae_metrics] if mae_metrics else [0.0]
+    adj_med_diffs = [m["med_diff_after"] for m in mae_metrics] if mae_metrics else [0.0]
     mean_raw_med_diff = float(np.mean(raw_med_diffs))
     mean_adj_med_diff = float(np.mean(adj_med_diffs))
     med_red_pct = (
@@ -100,61 +106,69 @@ def compute_quantitative_metrics(
         + 0.587 * multiband_blend[multi_overlap_mask, 1]
         + 0.299 * multiband_blend[multi_overlap_mask, 2]
     )
-    lin_mb_overlap_diff = float(abs(np.median(lin_ov_lum) - np.median(mb_ov_lum)))
+    lin_mb_overlap_diff = (
+        float(abs(np.median(lin_ov_lum) - np.median(mb_ov_lum)))
+        if len(lin_ov_lum) > 0
+        else 0.0
+    )
 
     # Metric 4: Clipped Pixel Counts
     total_valid_px = int(np.sum(global_mask))
 
     lin_valid_px = linear_blend[global_mask]
-    lin_clip_hi = int(np.sum(np.any(lin_valid_px >= 255, axis=1)))
-    lin_clip_lo = int(np.sum(np.all(lin_valid_px <= 0, axis=1)))
+    lin_clip_hi = int(np.sum(np.any(lin_valid_px >= 255, axis=1))) if total_valid_px > 0 else 0
+    lin_clip_lo = int(np.sum(np.all(lin_valid_px <= 0, axis=1))) if total_valid_px > 0 else 0
     lin_clip_total = int(
         np.sum(
             np.any(lin_valid_px >= 255, axis=1)
             | np.all(lin_valid_px <= 0, axis=1)
         )
-    )
+    ) if total_valid_px > 0 else 0
     lin_clip_hi_pct = (lin_clip_hi / total_valid_px) * 100.0 if total_valid_px > 0 else 0.0
     lin_clip_lo_pct = (lin_clip_lo / total_valid_px) * 100.0 if total_valid_px > 0 else 0.0
     lin_clip_total_pct = (lin_clip_total / total_valid_px) * 100.0 if total_valid_px > 0 else 0.0
 
     mb_valid_px = multiband_blend[global_mask]
-    mb_clip_hi = int(np.sum(np.any(mb_valid_px >= 255, axis=1)))
-    mb_clip_lo = int(np.sum(np.all(mb_valid_px <= 0, axis=1)))
+    mb_clip_hi = int(np.sum(np.any(mb_valid_px >= 255, axis=1))) if total_valid_px > 0 else 0
+    mb_clip_lo = int(np.sum(np.all(mb_valid_px <= 0, axis=1))) if total_valid_px > 0 else 0
     mb_clip_total = int(
         np.sum(
             np.any(mb_valid_px >= 255, axis=1)
             | np.all(mb_valid_px <= 0, axis=1)
         )
-    )
+    ) if total_valid_px > 0 else 0
     mb_clip_hi_pct = (mb_clip_hi / total_valid_px) * 100.0 if total_valid_px > 0 else 0.0
     mb_clip_lo_pct = (mb_clip_lo / total_valid_px) * 100.0 if total_valid_px > 0 else 0.0
     mb_clip_total_pct = (mb_clip_total / total_valid_px) * 100.0 if total_valid_px > 0 else 0.0
 
-    lin_med = float(np.median(lin_valid_px))
-    lin_mean = float(np.mean(lin_valid_px))
-    lin_min = int(np.min(lin_valid_px))
-    lin_max = int(np.max(lin_valid_px))
+    lin_med = float(np.median(lin_valid_px)) if total_valid_px > 0 else 0.0
+    lin_mean = float(np.mean(lin_valid_px)) if total_valid_px > 0 else 0.0
+    lin_min = int(np.min(lin_valid_px)) if total_valid_px > 0 else 0
+    lin_max = int(np.max(lin_valid_px)) if total_valid_px > 0 else 0
 
-    mb_med = float(np.median(mb_valid_px))
-    mb_mean = float(np.mean(mb_valid_px))
-    mb_min = int(np.min(mb_valid_px))
-    mb_max = int(np.max(mb_valid_px))
+    mb_med = float(np.median(mb_valid_px)) if total_valid_px > 0 else 0.0
+    mb_mean = float(np.mean(mb_valid_px)) if total_valid_px > 0 else 0.0
+    mb_min = int(np.min(mb_valid_px)) if total_valid_px > 0 else 0
+    mb_max = int(np.max(mb_valid_px)) if total_valid_px > 0 else 0
 
     # Metric 5: Sharpness (Laplacian variance in overlap zones)
-    gray_lin = cv2.cvtColor(linear_blend, cv2.COLOR_BGR2GRAY)
-    gray_mb = cv2.cvtColor(multiband_blend, cv2.COLOR_BGR2GRAY)
-
-    lap_lin = cv2.Laplacian(gray_lin, cv2.CV_32F)[multi_overlap_mask]
-    lap_mb = cv2.Laplacian(gray_mb, cv2.CV_32F)[multi_overlap_mask]
-    sharpness_lin = float(lap_lin.var())
-    sharpness_mb = float(lap_mb.var())
-    sharpness_gain = (
-        (sharpness_mb - sharpness_lin) / (sharpness_lin + 1e-6) * 100.0
-    )
+    sharpness_lin = 0.0
+    sharpness_mb = 0.0
+    sharpness_gain = 0.0
+    if overlap_area_px > 0:
+        gray_lin = cv2.cvtColor(linear_blend, cv2.COLOR_BGR2GRAY)
+        gray_mb = cv2.cvtColor(multiband_blend, cv2.COLOR_BGR2GRAY)
+        lap_lin = cv2.Laplacian(gray_lin, cv2.CV_32F)[multi_overlap_mask]
+        lap_mb = cv2.Laplacian(gray_mb, cv2.CV_32F)[multi_overlap_mask]
+        sharpness_lin = float(lap_lin.var())
+        sharpness_mb = float(lap_mb.var())
+        sharpness_gain = (
+            (sharpness_mb - sharpness_lin) / (sharpness_lin + 1e-6) * 100.0
+        )
 
     metrics = {
-        "num_pairs": num_pairs,
+        "num_pairs": num_eval_edges,
+        "eval_edges": target_edges,
         "inlier_ratios": inlier_ratios,
         "inlier_pcts": inlier_pcts,
         "inlier_ratio_str": inlier_ratio_str,
@@ -202,15 +216,15 @@ def compute_quantitative_metrics(
 
 def print_metrics_summary(metrics: dict, match_data: dict, mae_metrics: list):
     """Format and print quantitative metrics summary cleanly to the console."""
-    num_pairs = metrics["num_pairs"]
+    target_edges = metrics.get("eval_edges", [])
     print("\n" + "=" * 76)
     print("QUANTITATIVE METRICS EVALUATION: LINEAR ALPHA VS. MULTI-BAND BLENDING")
     print("=" * 76)
-    print("1. RANSAC INLIER RATIOS:")
-    for i in range(num_pairs):
-        m = match_data[(i, i + 1)]
+    print(f"1. RANSAC INLIER RATIOS ({len(target_edges)} Evaluated Registration Edges):")
+    for e in target_edges:
+        m = match_data[e]
         print(
-            f"   - Pair ({i} -> {i+1}): {len(m['inliers']):3d} / {len(m['good_matches']):3d} inliers "
+            f"   - Pair ({e[0]:2d} -> {e[1]:2d}): {len(m['inliers']):3d} / {len(m['good_matches']):3d} inliers "
             f"({m['inlier_pct']:5.1f}%) | Ratio = {m['inlier_ratio']:.3f}"
         )
     print(
@@ -222,17 +236,17 @@ def print_metrics_summary(metrics: dict, match_data: dict, mae_metrics: list):
     )
 
     print("\n2. ALIGNMENT RMSE (Inlier Reprojection Error):")
-    for i in range(num_pairs):
-        print(f"   - Pair ({i} -> {i+1}): {metrics['alignment_rmses'][i]:5.2f} px")
+    for i, e in enumerate(target_edges):
+        print(f"   - Pair ({e[0]:2d} -> {e[1]:2d}): {metrics['alignment_rmses'][i]:5.2f} px")
     print(
         f"   - Sequence Mean Alignment RMSE: {metrics['mean_alignment_rmse']:5.2f} px"
     )
 
     print("\n3. OVERLAP MEDIAN BRIGHTNESS DIFFERENCE:")
-    for i in range(num_pairs):
+    for i, m in enumerate(mae_metrics):
         print(
-            f"   - Overlap ({i}, {i+1}): Raw Diff = {metrics['raw_med_diffs'][i]:5.2f} px -> "
-            f"Aligned Diff = {metrics['adj_med_diffs'][i]:5.2f} px ({mae_metrics[i]['reduction_pct']:5.1f}% reduction)"
+            f"   - Overlap Component {i}: Raw Diff = {m['med_diff_before']:5.2f} px -> "
+            f"Aligned Diff = {m['med_diff_after']:5.2f} px ({m['reduction_pct']:5.1f}% reduction)"
         )
     print(
         f"   - Sequence Mean Overlap Median Diff: {metrics['raw_med_diff']:5.2f} px -> "

@@ -58,6 +58,50 @@ def parse_args(args=None):
         help=f"Directory to load/store input frames (default: {DATA_DIR})",
     )
     parser.add_argument(
+        "--pattern",
+        type=str,
+        default=None,
+        help="Filename pattern to load custom images (e.g. 'medium*.jpg')",
+    )
+    parser.add_argument(
+        "--scale",
+        type=float,
+        default=1.0,
+        help="Scale factor for loading input images (default: 1.0)",
+    )
+    parser.add_argument(
+        "--transform-model",
+        type=str,
+        default="auto",
+        choices=["auto", "homography", "similarity"],
+        help="Transformation model: 'auto', 'homography', or 'similarity' (default: auto)",
+    )
+    parser.add_argument(
+        "--mode",
+        type=str,
+        default="graph",
+        choices=["linear", "graph"],
+        help="Matching mode: 'graph' (all-pairs MST, default) or 'linear' (sequential chaining)",
+    )
+    parser.add_argument(
+        "--min-inliers",
+        type=int,
+        default=15,
+        help="Graph mode: minimum RANSAC inliers to verify an overlap edge (default: 15)",
+    )
+    parser.add_argument(
+        "--min-ratio",
+        type=float,
+        default=0.25,
+        help="Graph mode: minimum inlier ratio to verify an overlap edge (default: 0.25)",
+    )
+    parser.add_argument(
+        "--out-prefix",
+        type=str,
+        default="sim_n",
+        help="Prefix for saved output images in assets/ (default: 'sim_n')",
+    )
+    parser.add_argument(
         "--assets-dir",
         type=str,
         default=ASSETS_DIR,
@@ -94,6 +138,13 @@ def main():
         target_median=args.target_median,
         knee=args.knee,
         data_dir=args.data_dir,
+        image_pattern=args.pattern,
+        scale=args.scale,
+        transform_model=args.transform_model,
+        mode=args.mode,
+        min_inliers=args.min_inliers,
+        min_ratio=args.min_ratio,
+        out_prefix=args.out_prefix,
         assets_dir=args.assets_dir,
         artifact_dir=args.artifact_dir,
         force_regenerate=args.force_regenerate,

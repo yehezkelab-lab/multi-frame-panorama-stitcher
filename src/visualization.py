@@ -116,6 +116,7 @@ def render_stitching_comparison(
     multiband_img: np.ndarray,
     metrics: dict = None,
     crop_size: int = 160,
+    seam_rois: List[Tuple[int, int, str]] = None,
 ) -> np.ndarray:
     """
     Construct a top-and-bottom stacked (top bunk / bottom bunk) comparison canvas
@@ -154,8 +155,21 @@ def render_stitching_comparison(
     comp_canvas = np.full((comp_h, comp_w, 3), 245, dtype=np.uint8)
 
     half = crop_size // 2
-    cx1, cy1 = 758, 280
-    cx2, cy2 = 1058, 280
+    if seam_rois and len(seam_rois) >= 2:
+        cx1, cy1, lbl1 = seam_rois[0]
+        cx2, cy2, lbl2 = seam_rois[1]
+    elif canvas_w == 1820 and canvas_h == 580:
+        cx1, cy1, lbl1 = 758, 280, "Seam 1-2"
+        cx2, cy2, lbl2 = 1058, 280, "Seam 2-3"
+    else:
+        cx1, cy1, lbl1 = int(canvas_w * 0.45), int(canvas_h * 0.50), "Seam A"
+        cx2, cy2, lbl2 = int(canvas_w * 0.55), int(canvas_h * 0.50), "Seam B"
+
+    # Clamp coordinates safely inside image bounds
+    cx1 = max(half, min(canvas_w - half, cx1))
+    cy1 = max(half, min(canvas_h - half, cy1))
+    cx2 = max(half, min(canvas_w - half, cx2))
+    cy2 = max(half, min(canvas_h - half, cy2))
 
     y1_a, y2_a = cy1 - half, cy1 + half
     x1_a, x2_a = cx1 - half, cx1 + half
@@ -167,7 +181,7 @@ def render_stitching_comparison(
     cv2.rectangle(p1_disp, (x1_a, y1_a), (x2_a, y2_a), (40, 40, 230), 3)
     cv2.putText(
         p1_disp,
-        "Seam 1-2",
+        lbl1,
         (x1_a + 5, y1_a + 24),
         cv2.FONT_HERSHEY_DUPLEX,
         0.65,
@@ -178,7 +192,7 @@ def render_stitching_comparison(
     cv2.rectangle(p1_disp, (x1_b, y1_b), (x2_b, y2_b), (20, 140, 240), 3)
     cv2.putText(
         p1_disp,
-        "Seam 2-3",
+        lbl2,
         (x1_b + 5, y1_b + 24),
         cv2.FONT_HERSHEY_DUPLEX,
         0.65,
@@ -191,7 +205,7 @@ def render_stitching_comparison(
     cv2.rectangle(p2_disp, (x1_a, y1_a), (x2_a, y2_a), (0, 200, 40), 3)
     cv2.putText(
         p2_disp,
-        "Seam 1-2",
+        lbl1,
         (x1_a + 5, y1_a + 24),
         cv2.FONT_HERSHEY_DUPLEX,
         0.65,
@@ -202,7 +216,7 @@ def render_stitching_comparison(
     cv2.rectangle(p2_disp, (x1_b, y1_b), (x2_b, y2_b), (0, 180, 180), 3)
     cv2.putText(
         p2_disp,
-        "Seam 2-3",
+        lbl2,
         (x1_b + 5, y1_b + 24),
         cv2.FONT_HERSHEY_DUPLEX,
         0.65,
@@ -490,6 +504,7 @@ def render_top_bottom_figure(
     metrics: dict,
     out_path: str,
     levels: int = 5,
+    seam_rois: List[Tuple[int, int, str]] = None,
 ):
     """
     Construct a top-and-bottom comparison figure using Matplotlib:
@@ -499,9 +514,24 @@ def render_top_bottom_figure(
     - Row 3: Side-by-side zoom crops below Multi-Band Panorama
     - Row 4: Clean quantitative metrics HUD table
     """
+    canvas_h, canvas_w = linear_blend.shape[:2]
     half_c = 80
-    cx1, cy1 = 758, 280
-    cx2, cy2 = 1058, 280
+    if seam_rois and len(seam_rois) >= 2:
+        cx1, cy1, lbl1 = seam_rois[0]
+        cx2, cy2, lbl2 = seam_rois[1]
+    elif canvas_w == 1820 and canvas_h == 580:
+        cx1, cy1, lbl1 = 758, 280, "ROI 1: Seam 1-2"
+        cx2, cy2, lbl2 = 1058, 280, "ROI 2: Seam 2-3"
+    else:
+        cx1, cy1, lbl1 = int(canvas_w * 0.45), int(canvas_h * 0.50), "ROI 1: Seam A"
+        cx2, cy2, lbl2 = int(canvas_w * 0.55), int(canvas_h * 0.50), "ROI 2: Seam B"
+
+    # Clamp safely inside canvas bounds
+    cx1 = max(half_c, min(canvas_w - half_c, cx1))
+    cy1 = max(half_c, min(canvas_h - half_c, cy1))
+    cx2 = max(half_c, min(canvas_w - half_c, cx2))
+    cy2 = max(half_c, min(canvas_h - half_c, cy2))
+
     y1_a, y2_a = cy1 - half_c, cy1 + half_c
     x1_a, x2_a = cx1 - half_c, cx1 + half_c
     y1_b, y2_b = cy2 - half_c, cy2 + half_c
@@ -524,7 +554,7 @@ def render_top_bottom_figure(
     cv2.rectangle(p1_box, (x1_a, y1_a), (x2_a, y2_a), (40, 40, 230), 3)
     cv2.putText(
         p1_box,
-        "ROI 1: Seam 1-2",
+        lbl1,
         (x1_a + 5, y1_a + 24),
         cv2.FONT_HERSHEY_DUPLEX,
         0.65,
@@ -535,7 +565,7 @@ def render_top_bottom_figure(
     cv2.rectangle(p1_box, (x1_b, y1_b), (x2_b, y2_b), (20, 140, 240), 3)
     cv2.putText(
         p1_box,
-        "ROI 2: Seam 2-3",
+        lbl2,
         (x1_b + 5, y1_b + 24),
         cv2.FONT_HERSHEY_DUPLEX,
         0.65,
@@ -548,7 +578,7 @@ def render_top_bottom_figure(
     cv2.rectangle(p2_box, (x1_a, y1_a), (x2_a, y2_a), (0, 200, 40), 3)
     cv2.putText(
         p2_box,
-        "ROI 1: Seam 1-2",
+        lbl1,
         (x1_a + 5, y1_a + 24),
         cv2.FONT_HERSHEY_DUPLEX,
         0.65,
@@ -559,7 +589,7 @@ def render_top_bottom_figure(
     cv2.rectangle(p2_box, (x1_b, y1_b), (x2_b, y2_b), (0, 180, 180), 3)
     cv2.putText(
         p2_box,
-        "ROI 2: Seam 2-3",
+        lbl2,
         (x1_b + 5, y1_b + 24),
         cv2.FONT_HERSHEY_DUPLEX,
         0.65,
