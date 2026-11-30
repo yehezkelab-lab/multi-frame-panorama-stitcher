@@ -30,6 +30,7 @@ from .geometry import (
     find_graph_anchor_frame,
     chain_transforms_via_tree,
     analyze_drift_and_curvature,
+    flatten_vertical_drift,
     chain_homographies_to_reference,
     compute_global_canvas_geometry,
     warp_frames_and_masks,
@@ -65,6 +66,9 @@ class PipelineConfig:
     min_inliers: int = 15           # Minimum inliers to verify a graph edge
     min_ratio: float = 0.25         # Minimum inlier ratio to verify a graph edge
     anchor_frame: int = -1          # Manual anchor frame override (-1 = auto via graph centrality)
+    drift_correction: bool = True   # Flatten vertical smile/pitch arc after MST chaining
+    drift_poly_degree: int = 2      # Polynomial degree: 1=linear tilt, 2=parabolic smile
+    canvas_center_frame: int = -1   # Shift canvas so this frame appears at visual centre (-1 = off)
     assets_dir: str = "assets"
     out_prefix: str = "sim_n"
     artifact_dir: Optional[str] = None
@@ -191,7 +195,7 @@ class StitchingPipeline:
             )
 
         warped_imgs, warped_masks = warp_frames_and_masks(frames, H_totals, canvas_h, canvas_w)
-        return ref_idx, match_data, kps, [], [], H_totals, warped_imgs, warped_masks
+        return ref_idx, match_data, kps, [], [], H_totals, warped_imgs, warped_masks, 0.0, 0.0
 
     # ------------------------------------------------------------------
     # GRAPH mode: all-pairs matching → MST → tree chaining
@@ -257,15 +261,34 @@ class StitchingPipeline:
                 H_pairwise_sim[key] = info.get("H_similarity", np.eye(3, dtype=np.float64))
 
             H_to_anchor = chain_transforms_via_tree(len(frames), mst_edges, H_pairwise_sim, anchor_idx)
-            canvas_h, canvas_w, offset_x, offset_y, H_totals = compute_global_canvas_geometry(
-                frames, H_to_anchor, pad=self.config.pad
-            )
             # Update match_data main H with similarity
             for key in match_data:
                 match_data[key]["H_homography"] = match_data[key].get("H_similarity", np.eye(3))
 
+        # ----------------------------------------------------------------
+        # Vertical drift correction: flatten the smile/pitch arc
+        # ----------------------------------------------------------------
+        drift_before = drift_after = 0.0
+        if self.config.drift_correction:
+            H_to_anchor, drift_before, drift_after = flatten_vertical_drift(
+                H_to_anchor, frames, degree=self.config.drift_poly_degree
+            )
+
+        # ----------------------------------------------------------------
+        # Canvas geometry — optionally centre the building frame visually
+        # ----------------------------------------------------------------
+        visual_center = self.config.canvas_center_frame
+        if visual_center < 0 and 0 <= self.config.anchor_frame < len(frames):
+            # Default: if an explicit anchor was forced, centre it visually too
+            visual_center = self.config.anchor_frame
+
+        canvas_h, canvas_w, offset_x, offset_y, H_totals = compute_global_canvas_geometry(
+            frames, H_to_anchor, pad=self.config.pad,
+            canvas_center_frame=visual_center if visual_center >= 0 else None,
+        )
+
         warped_imgs, warped_masks = warp_frames_and_masks(frames, H_totals, canvas_h, canvas_w)
-        return anchor_idx, match_data, kps, verified_edges, mst_edges, H_totals, warped_imgs, warped_masks
+        return anchor_idx, match_data, kps, verified_edges, mst_edges, H_totals, warped_imgs, warped_masks, drift_before, drift_after
 
     def equalize_exposure(
         self,
@@ -449,30 +472,26 @@ class StitchingPipeline:
         drift_analysis: Optional[dict] = None
 
         if mode == "graph":
-            anchor_idx, match_data, kps, verified_edges, mst_edges, H_totals, warped_imgs, warped_masks = (
+            anchor_idx, match_data, kps, verified_edges, mst_edges, H_totals, warped_imgs, warped_masks, drift_before, drift_after = (
                 self._run_graph_mode(frames)
             )
             ref_idx = anchor_idx
 
-            # Drift & curvature analysis on the MST result
+            # Curvature analysis uses the pre-correction pairwise transforms
             if mst_edges:
-                # Reconstruct H_to_anchor from H_totals by inverting the canvas offset
-                # (approximate from H_totals relative offsets)
                 try:
-                    from .geometry import chain_transforms_via_tree as _ct
-                    # Recompute H_pairwise as stored in match_data
                     H_pairwise_stored = {}
                     for key, info in match_data.items():
                         H_pairwise_stored[key] = info.get("H_homography", np.eye(3, dtype=np.float64))
-                    H_to_anchor = chain_transforms_via_tree(len(frames), mst_edges, H_pairwise_stored, anchor_idx)
+                    H_to_anchor_raw = chain_transforms_via_tree(len(frames), mst_edges, H_pairwise_stored, anchor_idx)
                     drift_analysis = analyze_drift_and_curvature(
-                        frames, H_to_anchor, anchor_idx, mst_edges, verified_edges, H_pairwise_stored
+                        frames, H_to_anchor_raw, anchor_idx, mst_edges, verified_edges, H_pairwise_stored
                     )
                 except Exception as exc:
                     print(f"[Warning: Drift analysis failed: {exc}]")
 
         else:
-            ref_idx, match_data, kps, verified_edges, mst_edges, H_totals, warped_imgs, warped_masks = (
+            ref_idx, match_data, kps, verified_edges, mst_edges, H_totals, warped_imgs, warped_masks, _db, _da = (
                 self._run_linear_mode(frames)
             )
 

@@ -286,19 +286,99 @@ def chain_homographies_to_reference(
     return ref_idx, H_to_ref
 
 
+def flatten_vertical_drift(
+    H_to_anchor: Dict[int, np.ndarray],
+    frames: List[np.ndarray],
+    degree: int = 2,
+) -> Tuple[Dict[int, np.ndarray], float, float]:
+    """
+    Post-MST polynomial vertical drift correction.
+
+    Fits a polynomial (default degree 2 for smile/parabolic arcs) to the Y-trajectory of
+    projected frame centers as a function of their X-position, then subtracts that fitted
+    curve from every frame's transform — levelling the arc while preserving all horizontal
+    registration and the anchor frame's native rotation/scale intact.
+
+    Root cause:
+        Chained Similarity transforms propagate camera pitch at each tree hop. With a deep
+        MST branch (up to 10 hops from anchor to frames 11-12 via the loop closure edge),
+        small per-step Y-shifts accumulate into a visually concave 'smile' arc.
+
+    Args:
+        H_to_anchor: Per-frame transforms mapping frame i -> anchor coords.
+        frames: Input frame list (used for frame size only).
+        degree: Polynomial fit degree. 1 = linear tilt, 2 = smile/frown arc (default).
+
+    Returns:
+        H_corrected: Drift-corrected per-frame transforms.
+        delta_y_before: Vertical span (px) before correction.
+        delta_y_after: Vertical span (px) after correction.
+    """
+    n = len(frames)
+    h_f, w_f = frames[0].shape[:2]
+    center_pt = np.float32([[[w_f / 2.0, h_f / 2.0]]])
+
+    xs = np.zeros(n)
+    ys = np.zeros(n)
+    for i in range(n):
+        pt = cv2.perspectiveTransform(center_pt, H_to_anchor[i])[0, 0]
+        xs[i] = float(pt[0])
+        ys[i] = float(pt[1])
+
+    delta_y_before = float(ys.max() - ys.min())
+
+    # Fit polynomial to y vs x in spatial left-to-right order
+    coeffs = np.polyfit(xs, ys, degree)
+    y_fitted = np.polyval(coeffs, xs)
+
+    # Preserve mean Y so the panorama stays vertically centred in the canvas
+    mean_y = float(ys.mean())
+
+    H_corrected: Dict[int, np.ndarray] = {}
+    for i in range(n):
+        y_correction = mean_y - y_fitted[i]
+        H_shift = np.array(
+            [[1.0, 0.0, 0.0], [0.0, 1.0, y_correction], [0.0, 0.0, 1.0]],
+            dtype=np.float64,
+        )
+        H_corrected[i] = H_shift @ H_to_anchor[i]
+
+    ys_after = np.zeros(n)
+    for i in range(n):
+        pt = cv2.perspectiveTransform(center_pt, H_corrected[i])[0, 0]
+        ys_after[i] = float(pt[1])
+    delta_y_after = float(ys_after.max() - ys_after.min())
+
+    print("\n" + "-" * 72)
+    print(f"VERTICAL DRIFT CORRECTION (Polynomial degree {degree})")
+    print("-" * 72)
+    print(f"  ΔY Before: {delta_y_before:6.1f} px  ->  ΔY After: {delta_y_after:6.1f} px  "
+          f"(reduction: {(1 - delta_y_after / max(delta_y_before, 1e-6)) * 100:.1f}%)")
+    print(f"  Poly coeffs: {[f'{c:.4f}' for c in coeffs]}")
+    print("-" * 72)
+
+    return H_corrected, delta_y_before, delta_y_after
+
+
 def compute_global_canvas_geometry(
     frames: List[np.ndarray],
     H_to_ref: Dict[int, np.ndarray],
     pad: int = 25,
+    canvas_center_frame: Optional[int] = None,
 ) -> Tuple[int, int, int, int, List[np.ndarray]]:
     """
     Project frame boundary corners through H_to_ref to determine the global canvas bounding box
     and synthesize offset transformation matrices.
 
+    If canvas_center_frame is specified, an additional translation is applied so that frame's
+    centre point lands at the horizontal (and vertical) midpoint of the final canvas — placing
+    the building (or any chosen frame) at the visual centre of the panorama output.
+
     Args:
         frames: List of input frame arrays.
         H_to_ref: Homographies mapping each frame to the reference frame.
         pad: Padding in pixels added around canvas perimeter.
+        canvas_center_frame: If >= 0, shift canvas so this frame's centre is at canvas_w/2.
 
     Returns:
         canvas_h: Total canvas height in pixels.
@@ -332,6 +412,24 @@ def compute_global_canvas_geometry(
     )
     H_totals = [H_trans @ H_to_ref[i] for i in range(len(frames))]
 
+    # Optional: shift canvas so the building/anchor frame centre is at canvas_w/2
+    center_shift_x = 0
+    center_shift_y = 0
+    if canvas_center_frame is not None and 0 <= canvas_center_frame < len(frames):
+        center_pt = np.float32([[[w_f / 2.0, h_f / 2.0]]])
+        frame_center_on_canvas = cv2.perspectiveTransform(
+            center_pt, H_totals[canvas_center_frame]
+        )[0, 0]
+        center_shift_x = int(canvas_w / 2.0 - frame_center_on_canvas[0])
+        center_shift_y = int(canvas_h / 2.0 - frame_center_on_canvas[1])
+        H_extra = np.array(
+            [[1.0, 0.0, float(center_shift_x)],
+             [0.0, 1.0, float(center_shift_y)],
+             [0.0, 0.0, 1.0]],
+            dtype=np.float64,
+        )
+        H_totals = [H_extra @ H for H in H_totals]
+
     print("\n" + "=" * 72)
     print("STEP 4: SHARED GLOBAL CANVAS GEOMETRY")
     print("=" * 72)
@@ -340,6 +438,9 @@ def compute_global_canvas_geometry(
     )
     print(f"  Bounding Box:        X in [{x_min}, {x_max}], Y in [{y_min}, {y_max}]")
     print(f"  Canvas Offsets:      dx = {offset_x} px, dy = {offset_y} px")
+    if canvas_center_frame is not None and 0 <= canvas_center_frame < len(frames):
+        print(f"  Visual Centre:       Frame {canvas_center_frame} shifted to canvas midpoint "
+              f"(extra dx={center_shift_x:+d}, dy={center_shift_y:+d} px)")
 
     return canvas_h, canvas_w, offset_x, offset_y, H_totals
 

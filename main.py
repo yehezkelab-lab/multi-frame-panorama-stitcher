@@ -102,6 +102,25 @@ def parse_args(args=None):
         help="Graph mode: force a specific anchor frame index (-1 = auto via graph centrality)",
     )
     parser.add_argument(
+        "--canvas-center-frame",
+        type=int,
+        default=-1,
+        help="Graph mode: shift canvas so this frame is at the visual centre (-1 = same as anchor)",
+    )
+    parser.add_argument(
+        "--no-drift-correction",
+        action="store_true",
+        default=False,
+        help="Graph mode: disable polynomial vertical drift/smile correction (default: enabled)",
+    )
+    parser.add_argument(
+        "--drift-poly-degree",
+        type=int,
+        default=2,
+        choices=[1, 2, 3],
+        help="Graph mode: polynomial degree for vertical drift fit (1=tilt, 2=smile arc, default: 2)",
+    )
+    parser.add_argument(
         "--out-prefix",
         type=str,
         default="sim_n",
@@ -151,6 +170,9 @@ def main():
         min_inliers=args.min_inliers,
         min_ratio=args.min_ratio,
         anchor_frame=args.anchor_frame,
+        canvas_center_frame=args.canvas_center_frame,
+        drift_correction=not args.no_drift_correction,
+        drift_poly_degree=args.drift_poly_degree,
         out_prefix=args.out_prefix,
         assets_dir=args.assets_dir,
         artifact_dir=args.artifact_dir,
