@@ -96,6 +96,12 @@ def parse_args(args=None):
         help="Graph mode: minimum inlier ratio to verify an overlap edge (default: 0.25)",
     )
     parser.add_argument(
+        "--anchor-frame",
+        type=int,
+        default=-1,
+        help="Graph mode: force a specific anchor frame index (-1 = auto via graph centrality)",
+    )
+    parser.add_argument(
         "--out-prefix",
         type=str,
         default="sim_n",
@@ -144,6 +150,7 @@ def main():
         mode=args.mode,
         min_inliers=args.min_inliers,
         min_ratio=args.min_ratio,
+        anchor_frame=args.anchor_frame,
         out_prefix=args.out_prefix,
         assets_dir=args.assets_dir,
         artifact_dir=args.artifact_dir,

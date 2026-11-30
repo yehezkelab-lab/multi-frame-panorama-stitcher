@@ -64,6 +64,7 @@ class PipelineConfig:
     mode: str = "graph"             # "linear" or "graph"
     min_inliers: int = 15           # Minimum inliers to verify a graph edge
     min_ratio: float = 0.25         # Minimum inlier ratio to verify a graph edge
+    anchor_frame: int = -1          # Manual anchor frame override (-1 = auto via graph centrality)
     assets_dir: str = "assets"
     out_prefix: str = "sim_n"
     artifact_dir: Optional[str] = None
@@ -227,7 +228,12 @@ class StitchingPipeline:
             )
             print(f"  ({u:2d} <-> {v:2d}): {inliers:3d} inliers ({ratio*100:5.1f}%){tag}")
 
-        anchor_idx = find_graph_anchor_frame(len(frames), mst_edges, verified_edges)
+        # Manual anchor override takes precedence over graph centrality
+        if 0 <= self.config.anchor_frame < len(frames):
+            anchor_idx = self.config.anchor_frame
+            print(f"\n  [Anchor Override: Frame {anchor_idx} forced via --anchor-frame]")
+        else:
+            anchor_idx = find_graph_anchor_frame(len(frames), mst_edges, verified_edges)
 
         # Determine transform model per MST edge (use similarity if homography ran away)
         H_to_anchor = chain_transforms_via_tree(len(frames), mst_edges, H_pairwise, anchor_idx)
